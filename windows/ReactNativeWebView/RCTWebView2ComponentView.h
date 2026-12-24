@@ -80,6 +80,11 @@ private:
     void HandleMessageFromJS(winrt::hstring const& message);
     bool Is17763OrHigher();
     void WriteCookiesToWebView2(std::string const& cookies);
+    // injectedJavaScriptBeforeContentLoaded: registered before the first navigation
+    void NavigateOrDefer(winrt::Windows::Foundation::Uri const& uri);
+    winrt::fire_and_forget InstallBeforeContentScript();
+    // persistCookiesForDomain: renew cookie expiry after every load
+    winrt::fire_and_forget PersistCookiesOfDomain();
 
     winrt::weak_ref<winrt::Microsoft::ReactNative::Composition::ContentIslandComponentView> m_islandView;
     winrt::Microsoft::UI::Xaml::XamlIsland m_island{nullptr};
@@ -104,6 +109,11 @@ private:
     winrt::hstring m_userAgent{L""};
     bool m_updating{false};
     std::string m_pendingHtml{};
+    winrt::hstring m_beforeContentScript{L""};
+    winrt::hstring m_beforeContentScriptId{L""};
+    bool m_beforeContentScriptReady{false};
+    winrt::Windows::Foundation::Uri m_pendingUri{nullptr};
+    std::wstring m_persistCookiesDomain{};
 };
 
 void RegisterRCTWebView2ComponentView(

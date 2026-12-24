@@ -142,6 +142,7 @@ export interface NativeProps extends ViewProps {
   incognito?: boolean;
   injectedJavaScript?: string;
   injectedJavaScriptBeforeContentLoaded?: string;
+  persistCookiesForDomain?: string;
   injectedJavaScriptForMainFrameOnly?: WithDefault<boolean, true>;
   injectedJavaScriptBeforeContentLoadedForMainFrameOnly?: WithDefault<boolean, true>;
   javaScriptCanOpenWindowsAutomatically?: boolean;
@@ -264,6 +265,7 @@ const RCTWebView2 = getNativeComponent<NativeProps>('RCTWebView2', () => ({
     incognito: true,
     injectedJavaScript: true,
     injectedJavaScriptBeforeContentLoaded: true,
+    persistCookiesForDomain: true,
     injectedJavaScriptForMainFrameOnly: true,
     injectedJavaScriptBeforeContentLoadedForMainFrameOnly: true,
     javaScriptCanOpenWindowsAutomatically: true,

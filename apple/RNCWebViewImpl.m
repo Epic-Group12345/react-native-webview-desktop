@@ -1589,6 +1589,39 @@ didFinishNavigation:(WKNavigation *)navigation
   if (_onLoadingFinish) {
     _onLoadingFinish([self baseEvent]);
   }
+
+  [self persistCookiesOfDomain];
+}
+
+// WebKit never writes session cookies to disk, so a sign-in kept in them is lost on restart.
+// Cookies of persistCookiesForDomain (and subdomains) get an expiry far in the future, renewed on
+// every load. Only the expiry changes; names, values and flags stay as they are
+- (void)persistCookiesOfDomain
+{
+  NSString *domain = _persistCookiesForDomain;
+  if (domain.length == 0 || !_webView) {
+    return;
+  }
+  WKHTTPCookieStore *store = _webView.configuration.websiteDataStore.httpCookieStore;
+  NSString *suffix = [@"." stringByAppendingString:domain];
+  [store getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
+    // 100 years: effectively forever while the site is in use
+    NSDate *expires = [NSDate dateWithTimeIntervalSinceNow:100.0 * 365 * 24 * 60 * 60];
+    for (NSHTTPCookie *cookie in cookies) {
+      NSString *host = [cookie.domain hasPrefix:@"."] ? [cookie.domain substringFromIndex:1] : cookie.domain;
+      if (![host isEqualToString:domain] && ![host hasSuffix:suffix]) {
+        continue;
+      }
+      NSMutableDictionary<NSHTTPCookiePropertyKey, id> *properties = [cookie.properties mutableCopy];
+      [properties removeObjectForKey:NSHTTPCookieDiscard];
+      [properties removeObjectForKey:NSHTTPCookieMaximumAge];
+      properties[NSHTTPCookieExpires] = expires;
+      NSHTTPCookie *lasting = [NSHTTPCookie cookieWithProperties:properties];
+      if (lasting) {
+        [store setCookie:lasting completionHandler:nil];
+      }
+    }
+  }];
 }
 
 - (void)cookiesDidChangeInCookieStore:(WKHTTPCookieStore *)cookieStore

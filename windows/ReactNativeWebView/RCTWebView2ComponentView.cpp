@@ -8,12 +8,17 @@
 #ifdef RNW_NEW_ARCH
 
 #include <winrt/Windows.Foundation.Metadata.h>
+#include <winrt/Microsoft.UI.Content.h>
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Web.Http.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Security.Cryptography.h>
 #include <limits>
+#include <ctime>
+#include <string>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <optional>
 #include <string>
 #include <thread>
@@ -177,6 +182,23 @@ void RCTWebView2ComponentView::UpdateProps(
         m_injectedJavascript = winrt::to_hstring(newProps->injectedJavaScript.value());
     }
     
+    // Script that must run before the page's own scripts: AddScriptToExecuteOnDocumentCreated.
+    // Navigation waits until it is registered (NavigateOrDefer)
+    if (newProps->injectedJavaScriptBeforeContentLoaded.has_value()) {
+        auto script = winrt::to_hstring(newProps->injectedJavaScriptBeforeContentLoaded.value());
+        if (script != m_beforeContentScript) {
+            m_beforeContentScript = script;
+            m_beforeContentScriptReady = false;
+            if (m_webView.CoreWebView2()) {
+                InstallBeforeContentScript();
+            }
+        }
+    }
+
+    if (newProps->persistCookiesForDomain.has_value()) {
+        m_persistCookiesDomain = winrt::to_hstring(newProps->persistCookiesForDomain.value()).c_str();
+    }
+    
     // Apply user agent
     if (newProps->userAgent.has_value()) {
         m_userAgent = winrt::to_hstring(newProps->userAgent.value());
@@ -185,11 +207,13 @@ void RCTWebView2ComponentView::UpdateProps(
         }
     }
     
-    // Handle source navigation
-    if (newProps->newSource.uri.has_value() && !newProps->newSource.uri.value().empty()) {
+    // Handle source navigation. Only when the address changed: other prop updates must not
+    // reload the page
+    bool uriChanged = !oldProps || oldProps->newSource.uri != newProps->newSource.uri;
+    if (uriChanged && newProps->newSource.uri.has_value() && !newProps->newSource.uri.value().empty()) {
         try {
             auto uri = winrt::Windows::Foundation::Uri(winrt::to_hstring(newProps->newSource.uri.value()));
-            m_webView.Source(uri);
+            NavigateOrDefer(uri);
         } catch (...) {
             // Invalid URI
         }
@@ -252,12 +276,32 @@ void RCTWebView2ComponentView::UpdateState(
 }
 
 void RCTWebView2ComponentView::UpdateLayoutMetrics(
-    const winrt::Microsoft::ReactNative::ComponentView& /*view*/,
+    const winrt::Microsoft::ReactNative::ComponentView& view,
     const winrt::Microsoft::ReactNative::LayoutMetrics& newLayoutMetrics,
     const winrt::Microsoft::ReactNative::LayoutMetrics& /*oldLayoutMetrics*/) noexcept {
     if (m_webView && newLayoutMetrics.Frame.Width > 0 && newLayoutMetrics.Frame.Height > 0) {
-        m_webView.Width(newLayoutMetrics.Frame.Width);
-        m_webView.Height(newLayoutMetrics.Frame.Height);
+        // RNW задаёт область острова (ChildSiteLink.ActualSize) в DIP, а Windows считает её пикселями,
+        // и XamlIsland рисует в масштабе 1: на экране с масштабом 125 % WebView занимал 1 / 1,25 места.
+        // Переводим размер в пиксели — и область острова, и сам WebView2
+        const float scale = newLayoutMetrics.PointScaleFactor > 0 ? newLayoutMetrics.PointScaleFactor : 1.0f;
+        const float width = newLayoutMetrics.Frame.Width * scale;
+        const float height = newLayoutMetrics.Frame.Height * scale;
+        // RNW выставляет свой размер области после этого вызова (и при подключении острова), поэтому
+        // наш — в очередь UI-потока, следом за ним
+        auto islandView = view.as<winrt::Microsoft::ReactNative::Composition::ContentIslandComponentView>();
+        m_webView.DispatcherQueue().TryEnqueue([weakView = winrt::make_weak(islandView), width, height]() {
+            try {
+                if (auto strong = weakView.get()) {
+                    if (auto link = strong.ChildSiteLink()) {
+                        link.ActualSize({width, height});
+                    }
+                }
+            } catch (...) {
+                // До монтирования ChildSiteLink нет — размер придёт со следующей раскладкой
+            }
+        });
+        m_webView.Width(width);
+        m_webView.Height(height);
     }
 }
 
@@ -359,7 +403,31 @@ void RCTWebView2ComponentView::OnNavigationStarting(
 }
 
 void RCTWebView2ComponentView::OnNavigationCompleted(
-    winrt::Microsoft::Web::WebView2::Core::CoreWebView2NavigationCompletedEventArgs const& /*args*/) {
+    winrt::Microsoft::Web::WebView2::Core::CoreWebView2NavigationCompletedEventArgs const& args) {
+    // Failed load (no network, DNS, TLS...): onLoadingError, as on the other platforms.
+    // OperationCanceled is a navigation replaced by another one, not an error
+    try {
+        if (!args.IsSuccess() &&
+            args.WebErrorStatus() != winrt::Microsoft::Web::WebView2::Core::CoreWebView2WebErrorStatus::OperationCanceled) {
+            if (auto eventEmitter = EventEmitter()) {
+                RNCWebViewCodegen::RCTWebView2EventEmitter::OnLoadingError event;
+                if (m_webView && m_webView.Source()) {
+                    event.url = winrt::to_string(m_webView.Source().AbsoluteCanonicalUri());
+                }
+                event.loading = false;
+                event.canGoBack = m_webView ? m_webView.CanGoBack() : false;
+                event.canGoForward = m_webView ? m_webView.CanGoForward() : false;
+                event.domain = "CoreWebView2WebErrorStatus";
+                event.code = static_cast<int32_t>(args.WebErrorStatus());
+                event.description = "Navigation failed";
+                eventEmitter->onLoadingError(event);
+            }
+        } else if (args.IsSuccess()) {
+            PersistCookiesOfDomain();
+        }
+    } catch (...) {
+        // Event dispatch failure is non-fatal
+    }
     
     try {
         if (auto eventEmitter = EventEmitter()) {
@@ -402,6 +470,10 @@ void RCTWebView2ComponentView::OnCoreWebView2Initialized(
     if (!m_webView || !m_webView.CoreWebView2()) return;
     
     RegisterCoreWebView2Events();
+    
+    if (!m_beforeContentScript.empty()) {
+        InstallBeforeContentScript();
+    }
     
     // Apply user agent if set
     if (!m_userAgent.empty()) {
@@ -531,6 +603,77 @@ void RCTWebView2ComponentView::WriteCookiesToWebView2(std::string const& cookies
             cookieData.count("Domain") ? winrt::to_hstring(cookieData["Domain"]) : L"",
             cookieData.count("Path") ? winrt::to_hstring(cookieData["Path"]) : L"");
         cookieManager.AddOrUpdateCookie(cookie);
+    }
+}
+
+void RCTWebView2ComponentView::NavigateOrDefer(winrt::Windows::Foundation::Uri const& uri) {
+    if (!m_beforeContentScript.empty() && !m_beforeContentScriptReady) {
+        // The script is not registered yet: the first document would run without it
+        m_pendingUri = uri;
+        return;
+    }
+    m_webView.Source(uri);
+}
+
+winrt::fire_and_forget RCTWebView2ComponentView::InstallBeforeContentScript() {
+    auto weakThis = get_weak();
+    if (!m_webView || !m_webView.CoreWebView2()) {
+        co_return;
+    }
+    auto core = m_webView.CoreWebView2();
+    auto script = m_beforeContentScript;
+    auto previousId = m_beforeContentScriptId;
+    winrt::hstring id{};
+    try {
+        if (!previousId.empty()) {
+            core.RemoveScriptToExecuteOnDocumentCreated(previousId);
+        }
+        id = co_await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+    } catch (...) {
+        // Registration failed: still open the page, just without the script
+    }
+    auto self = weakThis.get();
+    if (!self || self->m_beforeContentScript != script) {
+        co_return;
+    }
+    self->m_beforeContentScriptId = id;
+    self->m_beforeContentScriptReady = true;
+    if (self->m_pendingUri && self->m_webView) {
+        auto pending = self->m_pendingUri;
+        self->m_pendingUri = nullptr;
+        self->m_webView.Source(pending);
+    }
+}
+
+winrt::fire_and_forget RCTWebView2ComponentView::PersistCookiesOfDomain() {
+    if (m_persistCookiesDomain.empty() || !m_webView || !m_webView.CoreWebView2()) {
+        co_return;
+    }
+    // Session cookies are never written to disk: a sign-in kept in them is lost on restart.
+    // Give the domain's cookies the longest expiry Chromium allows (400 days), renewed on every
+    // load. Only the expiry changes; names, values and flags stay as they are
+    std::wstring domain = m_persistCookiesDomain;
+    std::wstring suffix = L"." + domain;
+    try {
+        auto manager = m_webView.CoreWebView2().CookieManager();
+        // Empty uri: all cookies of the profile (the sign-in may live on several subdomains)
+        auto cookies = co_await manager.GetCookiesAsync(L"");
+        auto expires = static_cast<double>(std::time(nullptr) + 400LL * 24 * 60 * 60);
+        for (auto const& cookie : cookies) {
+            std::wstring host{cookie.Domain()};
+            if (!host.empty() && host.front() == L'.') {
+                host.erase(0, 1);
+            }
+            bool matches = host == domain ||
+                (host.size() > suffix.size() && host.compare(host.size() - suffix.size(), suffix.size(), suffix) == 0);
+            if (!matches) {
+                continue;
+            }
+            cookie.Expires(expires);
+            manager.AddOrUpdateCookie(cookie);
+        }
+    } catch (...) {
+        // The view was torn down meanwhile: nothing to keep this time
     }
 }
 

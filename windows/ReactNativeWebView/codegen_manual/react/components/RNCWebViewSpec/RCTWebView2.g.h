@@ -58,6 +58,7 @@ struct RCTWebView2Props : winrt::implements<RCTWebView2Props, winrt::Microsoft::
        incognito = cloneFromProps->incognito;
        injectedJavaScript = cloneFromProps->injectedJavaScript;
        injectedJavaScriptBeforeContentLoaded = cloneFromProps->injectedJavaScriptBeforeContentLoaded;
+       persistCookiesForDomain = cloneFromProps->persistCookiesForDomain;
        injectedJavaScriptForMainFrameOnly = cloneFromProps->injectedJavaScriptForMainFrameOnly;
        injectedJavaScriptBeforeContentLoadedForMainFrameOnly = cloneFromProps->injectedJavaScriptBeforeContentLoadedForMainFrameOnly;
        javaScriptCanOpenWindowsAutomatically = cloneFromProps->javaScriptCanOpenWindowsAutomatically;
@@ -96,6 +97,9 @@ struct RCTWebView2Props : winrt::implements<RCTWebView2Props, winrt::Microsoft::
 
   REACT_FIELD(injectedJavaScriptBeforeContentLoaded)
   std::optional<std::string> injectedJavaScriptBeforeContentLoaded;
+
+  REACT_FIELD(persistCookiesForDomain)
+  std::optional<std::string> persistCookiesForDomain;
 
   REACT_FIELD(injectedJavaScriptForMainFrameOnly)
   bool injectedJavaScriptForMainFrameOnly{true};

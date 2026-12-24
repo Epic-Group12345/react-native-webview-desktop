@@ -325,6 +325,7 @@ export declare type MediaCapturePermissionGrantType =
 export declare type ContentMode = 'recommended' | 'mobile' | 'desktop';
 
 export interface MacOSNativeWebViewProps extends CommonNativeWebViewProps {
+  persistCookiesForDomain?: string;
   allowingReadAccessToURL?: string;
   allowFileAccessFromFileURLs?: boolean;
   allowUniversalAccessFromFileURLs?: boolean;
@@ -1172,6 +1173,13 @@ export interface AndroidWebViewProps extends WebViewSharedProps {
 }
 
 export interface WebViewSharedProps extends ViewProps {
+  /**
+   * Keep sign-in cookies of this domain (and its subdomains) across app restarts: after every
+   * page load their expiry is renewed, and session cookies become persistent ones. Values are
+   * not read or changed, only the expiry. Chromium (Windows) caps cookie lifetime at 400 days.
+   * @platform macos, windows
+   */
+  persistCookiesForDomain?: string;
   /**
    * Loads static html or a uri (with optional headers) in the WebView.
    */

@@ -92,6 +92,9 @@ shouldStartLoadForRequest:(NSMutableDictionary<NSString *, id> *)request
 @property (nonatomic, assign) BOOL removeIosKeyboardObserver;
 @property (nonatomic, assign) BOOL allowsBackForwardNavigationGestures;
 @property (nonatomic, assign) BOOL incognito;
+// Cookies of this domain (and subdomains) get their expiry renewed after every page load, and
+// session cookies become persistent: sign-in survives app restarts
+@property (nonatomic, copy) NSString * _Nullable persistCookiesForDomain;
 @property (nonatomic, assign) BOOL useSharedProcessPool;
 @property (nonatomic, copy) NSString * _Nullable userAgent;
 @property (nonatomic, copy) NSString * _Nullable applicationNameForUserAgent;
