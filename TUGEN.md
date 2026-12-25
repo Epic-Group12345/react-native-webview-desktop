@@ -9,8 +9,8 @@
 - Тег upstream: `v15.0.0` (`package.json`: `"version": "15.0.0"`)
 - Коммит upstream: `1831185b63c59ab891998a1f56dd230afef8a20b`
   (`chore(release): 15.0.0 [skip ci]`, 2026-07-05)
-- Ветка форка: `tugen-desktop`
-- Тег форка: `v15.0.0-tugen-desktop.1`
+- Ветка форка: `desktop`
+- Тег форка: `v15.0.0-desktop.1`
 
 Remote `upstream` смотрит на upstream-репозиторий; remote `origin` намеренно не настроен.
 
@@ -97,8 +97,8 @@ bun run build
 
 - **Создать репозиторий форка на GitHub вручную** и добавить remote `origin`, например:
   ```bash
-  git remote add origin git@github.com:<org>/tugen-react-native-webview-desktop.git
-  git push -u origin tugen-desktop --tags
+  git remote add origin git@github.com:<org>/webview-desktop.git
+  git push -u origin desktop --tags
   ```
   Сам форк никуда не пушился.
 - Адрес репозитория форка и патч-пакет в лаунчере нужно обновлять согласованно.
@@ -112,11 +112,11 @@ bun run build
 2. Проверить версию в теге и создать новую ветку от нужного тега (например, `v16.0.0`):
    ```bash
    git show v16.0.0:package.json | grep '"version"'
-   git checkout -b tugen-desktop-v16 v16.0.0
+   git checkout -b desktop-v16 v16.0.0
    ```
    либо перебазировать существующую ветку:
    ```bash
-   git rebase v16.0.0 tugen-desktop
+   git rebase v16.0.0 desktop
    ```
 3. Перенести TUGEN-правки. Удобнее всего применить актуальный патч к корню форка:
    ```bash
@@ -137,6 +137,6 @@ bun run build
    `patch-package`) и создать новый тег, например:
    ```bash
    git commit -am "TUGEN: ..."
-   git tag v16.0.0-tugen-desktop.1
+   git tag v16.0.0-desktop.1
    ```
 6. Не пушить в `upstream`; пушить только в `origin` (свой репозиторий форка).
