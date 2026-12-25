@@ -97,7 +97,7 @@ bun run build
 
 - **Создать репозиторий форка на GitHub вручную** и добавить remote `origin`, например:
   ```bash
-  git remote add origin git@github.com:<org>/webview-desktop.git
+  git remote add origin git@github.com:<org>/react-native-webview-desktop.git
   git push -u origin desktop --tags
   ```
   Сам форк никуда не пушился.
